@@ -15,7 +15,7 @@ var APP_FACTORY = function (__host) {
  * - 보내기·만들기처럼 되돌리기 번거로운 동작은 「정말 할까요?」를 한 번 물어봅니다.
  * - 「전체 선택/해제」는 막대 앞의 ☐/☑ 로 지금 상태를 보여 줍니다.
  */
-var UNIFIED_BARS_VERSION = '6';
+var UNIFIED_BARS_VERSION = '7';
 // 전체 선택 막대의 두 상태 글자 (앞 그림이 상태를 알려 줍니다)
 var BAR_SELECT_ON = '✅  전체 선택';
 var BAR_SELECT_OFF = '⬜  전체 해제';
@@ -251,8 +251,7 @@ function unifiedBarAt_(sheet, range) {
 }
 
 // 막대를 눌렀을 때 동작. 막대였으면 true 를 돌려줍니다. (onSelectionChange 에서 부릅니다)
-// 막대는 체크칸 없이 그냥 누르면 됩니다. 되돌리기 번거로운 동작은 막대 글자가 「한 번 더 누르면 실행합니다」로 바뀌고,
-// 한 번 더 누르면 실행됩니다. (칸 선택 이벤트에서는 확인 창을 띄울 수 없어서 창 대신 이렇게 확인합니다)
+// 막대는 체크칸 없이 그냥 한 번 누르면 됩니다. (칸 선택 이벤트에서는 확인 창을 띄울 수 없어서 확인 없이 바로 실행하고, 끝나면 결과를 막대에 보여 줍니다)
 // 예외: 「시리즈 누락 점검 시작」은 YES24 에 접속해야 해서 칸 선택 이벤트로는 할 수 없어, 앞의 ☐ 를 체크하는 방식입니다.
 function unifiedHandleBarClick_(sheet, range) {
   var bar = unifiedBarAt_(sheet, range);
@@ -260,69 +259,17 @@ function unifiedHandleBarClick_(sheet, range) {
   if (!bar) return false;
   if (unifiedBarNeedsCheckbox_(bar)) return unifiedGuideBarCheckbox_(sheet, range, bar);
   if (bar.kind === 'select') return unifiedRunBarAction_(sheet, bar);
-  // 서점 전달용 목록 만들기는 데이터를 지우거나 옮기지 않고 목록만 새로 만드는 일이라, 한 번 누르면 바로 실행합니다.
-  if (bar.once) {
-    UNIFIED_BAR_NO_DIALOG = true;
-    unifiedShowBarBusy_(sheet, bar);
-    try { return unifiedRunBarAction_(sheet, bar); } finally { UNIFIED_BAR_NO_DIALOG = false; unifiedFinishBar_(sheet, bar); }
-  }
-  return unifiedClickWithConfirm_(sheet, bar);
+  // 보내기·확정 막대는 한 번 누르면 바로 실행합니다. (예전의 「한 번 더 누르면 실행」 방식은 구글 시트가 서버에서 바꾼 선택을 화면에 반영하지 않아,
+  // 첫 번째 누름 뒤 같은 막대를 다시 눌러도 칸 선택이 바뀌지 않아 이벤트가 오지 않는 「먹통」이 되었습니다.)
+  UNIFIED_BAR_NO_DIALOG = true;
+  unifiedShowBarBusy_(sheet, bar);
+  try { return unifiedRunBarAction_(sheet, bar); } finally { UNIFIED_BAR_NO_DIALOG = false; unifiedFinishBar_(sheet, bar); }
 }
 
 var UNIFIED_BAR_PENDING_SECONDS = 25;   // 「한 번 더」 확인을 기다리는 시간
 var UNIFIED_BAR_NO_DIALOG = false;      // 막대 클릭으로 실행 중에는 확인 창(ui.alert)을 쓰지 않습니다.
 
 function unifiedBarPendingKey_(sheet, bar) { return 'BAR_PENDING_' + sheet.getSheetId() + '_' + bar.id; }
-
-// 첫 번째 누름: 막대를 「한 번 더」 상태로 바꿉니다. 두 번째 누름: 실행합니다.
-function unifiedClickWithConfirm_(sheet, bar) {
-  var cache = CacheService.getDocumentCache();
-  var key = unifiedBarPendingKey_(sheet, bar);
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var pendingAt = cache ? Number(cache.get(key) || 0) : 0;
-  var title = bar.label.replace(/\s*›\s*$/, '').trim();
-
-  if (pendingAt && Date.now() - pendingAt < UNIFIED_BAR_PENDING_SECONDS * 1000) {
-    cache.remove(key);
-    // 일이 끝날 때까지 막대에 「처리 중」을 보여 줍니다. (구입 기록·검토함·대시보드를 고치느라 몇 초 걸려도 멈춘 것으로 보이지 않게)
-    unifiedShowBarBusy_(sheet, bar);
-    UNIFIED_BAR_NO_DIALOG = true;
-    try { return unifiedRunBarAction_(sheet, bar); } finally { UNIFIED_BAR_NO_DIALOG = false; unifiedFinishBar_(sheet, bar); }
-  }
-
-  if (cache) cache.put(key, String(Date.now()), UNIFIED_BAR_PENDING_SECONDS + 5);
-  var style = UNIFIED_BAR_STYLE.pending;
-  var cell = sheet.getRange(4, bar.c1);
-  cell.setValue('⚠  한 번 더 누르면 실행합니다').setBackground(style.bg).setFontColor(style.fg);
-  var detail = unifiedBarConfirmDetail_(bar);
-  try { ss.toast(detail + '\n(그만두려면 다른 칸을 누르세요. 눌러도 반응이 없으면 다른 칸을 한 번 누른 뒤 막대를 다시 눌러 주세요)', title, 10); } catch (error) {}
-  // 같은 막대를 또 누르면 다시 이벤트가 오도록 선택을 막대 밖으로 옮깁니다.
-  unifiedMoveSelectionAway_(sheet);
-  return true;
-}
-
-// 첫 번째 누름에서 알려 줄 내용(무엇을 하는지, 주의할 점)
-function unifiedBarConfirmDetail_(bar) {
-  var text = bar.confirm || '이 작업을 실행할까요?';
-  try {
-    if (bar.id === 'review-export') {
-      var review = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(UNIFIED_REVIEW_SHEET);
-      if (review && review.getLastRow() >= 6) {
-        var rows = review.getRange(6, 1, review.getLastRow() - 5, 12).getValues();
-        var workbooks = 0;
-        rows.forEach(function(row) {
-          var selected = row[0] === true || String(row[2]) === '구입결정';
-          if (selected && unifiedFlagsFromNote_(row[11]).workbook) workbooks++;
-        });
-        if (workbooks) text += '\n⚠ 문제집·학습지로 보이는 책이 ' + workbooks + '권 있습니다. (그대로 포함됩니다)';
-      }
-    } else if (bar.id === 'export-confirm') {
-      var round = unifiedPurchaseLogStats_(SpreadsheetApp.getActiveSpreadsheet()).rounds + 1;
-      text = '서점 전달용 목록을 ' + round + '회차 구입으로 기록하고, 구입 검토함의 해당 책을 「주문완료」로 바꿉니다.';
-    }
-  } catch (error) {}
-  return text;
-}
 
 // 막대를 원래 글자·색으로 되돌립니다.
 // 선택을 막대 밖(목록 첫 칸)으로 옮깁니다. 선택이 막대에 그대로 남아 있으면 같은 막대를 다시 눌러도 칸 선택이 바뀌지 않아
@@ -3736,7 +3683,7 @@ function HR_notifyInquiryAnswersOnOpen_() {
  * 업데이트 소식, 데이터 가져오기)까지 한 장에 정리합니다.
  * 안내 시트는 원래 교체해도 되는 시트라서, 새 버전이 나오면 처음 열 때 한 번 자동으로 새 내용으로 바꿉니다.
  */
-var HR_GUIDE_VERSION = '2026-11-28-3';
+var HR_GUIDE_VERSION = '2026-11-29-1';
 var HR_GUIDE_VERSION_PROPERTY = 'HR_GUIDE_VERSION';
 
 var HR_MANUAL_TITLE = '📘 학교도서관 희망도서·구입 업무 전체 사용방법';
@@ -4254,7 +4201,7 @@ function doGet(e) {
 }
 
 // 이 코드가 만들어진 때(빌드가 채워 줍니다). 화면에 보여 주고, 열어 둔 화면이 옛 버전인지 알아보는 데 씁니다.
-var HR_BUILD_ID = 'v00780ca';
+var HR_BUILD_ID = 'v7ffd92b';
 
 function HR_getBuildId() {
   return HR_BUILD_ID;
@@ -14582,6 +14529,7 @@ var HR_UPDATE_LOG_SHEET = '업데이트 내용';
 
 // [날짜, 분류, 제목, 내용]  — 최신 것이 위
 var HR_UPDATE_LOG = [
+  ['2026-11-29', '구입 검토', '막대를 눌러도 반응이 없던 문제 고침 (모든 보내기 막대는 한 번만 누르면 실행)', '「📥 신청 목록을 구입 검토함으로 보내기」·「📤 선택한 책 구입 검토함으로 보내기」 등 보내기 막대도 이제 한 번만 누르면 바로 실행됩니다. 예전의 「한 번 더 누르면 실행합니다」(빨간 막대) 방식은 구글 시트가 서버에서 옮긴 선택을 화면에 반영하지 않아 첫 번째 누름 뒤에는 같은 막대를 다시 눌러도 반응이 없었습니다. 실행하는 동안은 파란 「처리하는 중입니다」, 끝나면 결과가 보입니다. 빨간 채로 남아 있던 막대는 시트를 열면 원래 모양으로 돌아옵니다.'],
   ['2026-11-28', '시리즈 점검', '빈 시리즈 시트 안내를 「상단 메뉴」에서 「☐ 체크」로', '아직 점검한 적이 없는 「🔎 시리즈 누락 점검」 시트에 「상단 메뉴를 누르면 결과가 채워집니다」라는 옛 안내가 남아 있던 것을 「막대 앞 ☐ 를 체크하면 점검 창이 열립니다」로 고치고, 맨 위 칸도 새 모양으로 다시 그렸습니다. 시트를 열 때 한 번 저절로 바뀌며, 점검 결과가 있거나 점검 중이면 건드리지 않습니다.'],
   ['2026-11-28', '구입 검토', '구입 확정 뒤 막대에 결과를 10초 동안 보여 줌', '「✅ 이번 회차 구입 확정」을 누르면 막대가 「처리하는 중입니다」였다가, 끝나면 초록색으로 「○회차 구입 확정 완료 (○권 · ○○원) · 「🧾 구입 기록」 시트에서 확인하세요」를 10초 동안 보여 주고 원래 모양으로 돌아옵니다. 이미 확정한 목록이면 주황색으로 알려 줍니다. (구입 기록 시트는 평소 숨겨져 있어서 대시보드의 「지금까지 확정」 칸이나 메뉴 「🧾 구입 기록 보기」로 엽니다)'],
   ['2026-11-28', '구입 검토', '「이번 회차 구입 확정」도 한 번만 누르면 실행', '서점 전달용 시트의 「✅ 이번 회차 구입 확정」은 한 번 누르면 바로 그 회차를 기록하고 구입 검토함의 책을 「주문완료」로 바꿉니다(예전에는 「한 번 더 누르면 실행합니다」가 떠서 두 번 눌러야 했고, 선택이 막대에 남으면 반응이 없기도 했습니다). 같은 목록을 두 번 확정해 회차가 중복으로 쌓이지 않도록, 이미 확정한 목록이면 알려 주고 기록하지 않습니다. 잘못 확정했다면 「🧾 구입 기록」 시트에서 그 줄을 지우면 예산이 되돌아갑니다.'],
@@ -15432,8 +15380,6 @@ function verifyYes24Connection() {
     "unifiedBarAt_": unifiedBarAt_,
     "unifiedHandleBarClick_": unifiedHandleBarClick_,
     "unifiedBarPendingKey_": unifiedBarPendingKey_,
-    "unifiedClickWithConfirm_": unifiedClickWithConfirm_,
-    "unifiedBarConfirmDetail_": unifiedBarConfirmDetail_,
     "unifiedMoveSelectionAway_": unifiedMoveSelectionAway_,
     "unifiedShowBarBusy_": unifiedShowBarBusy_,
     "unifiedFinishBar_": unifiedFinishBar_,
