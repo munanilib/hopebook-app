@@ -2654,7 +2654,7 @@ function unifiedDashboardStats_(ss, onlyPurchase) {
   if (!onlyPurchase) {
     var requestSource = ss.getSheetByName(UNIFIED_REQUEST_SHEET);
     stats.request = requestSource ? unifiedReadRequestItems_(requestSource).length : 0;
-    stats.series = unifiedCountData_(ss.getSheetByName(SERIES_FINDER_SHEET), 6);
+    stats.series = unifiedCountSeriesCandidates_(ss.getSheetByName(SERIES_FINDER_SHEET));
     stats.upload = unifiedCountData_(ss.getSheetByName(UNIFIED_UPLOAD_SHEET), 6);
     stats.review = unifiedCountData_(ss.getSheetByName(UNIFIED_REVIEW_SHEET), 6);
     stats.audience = unifiedAudienceCounts_(ss);
@@ -3003,6 +3003,15 @@ function unifiedAudienceCounts_(ss) {
   } catch (error) {
     return null;
   }
+}
+
+// 시리즈 점검 결과의 후보 권수. ISBN13 칸(11번째)에 값이 있는 줄만 책으로 셉니다.
+// (결과가 없을 때 표 자리에 적어 두는 안내 문구 한 줄이 후보 1권으로 세지지 않게)
+function unifiedCountSeriesCandidates_(sheet) {
+  if (!sheet || sheet.getLastRow() < 6) return 0;
+  return sheet.getRange(6, 11, sheet.getLastRow() - 5, 1).getDisplayValues().filter(function(row) {
+    return String(row[0] || '').trim() !== '';
+  }).length;
 }
 
 function unifiedCountData_(sheet, startRow) {

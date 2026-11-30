@@ -431,7 +431,7 @@ function HR_seriesCheckState() {
     hasKey: Boolean(seriesGetYes24Key_()),
     quotaNext: quotaNext,
     resume: resume,
-    candidates: result ? unifiedCountData_(result, 6) : 0,
+    candidates: result ? unifiedCountSeriesCandidates_(result) : 0,
     holdings: holdings ? Math.max(0, holdings.getLastRow() - 1) : 0
   };
 }

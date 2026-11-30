@@ -437,7 +437,7 @@ function HR_seriesCheckState() {
     hasKey: Boolean(seriesGetYes24Key_()),
     quotaNext: quotaNext,
     resume: resume,
-    candidates: result ? unifiedCountData_(result, 6) : 0,
+    candidates: result ? unifiedCountSeriesCandidates_(result) : 0,
     holdings: holdings ? Math.max(0, holdings.getLastRow() - 1) : 0
   };
 }
@@ -4201,7 +4201,7 @@ function doGet(e) {
 }
 
 // 이 코드가 만들어진 때(빌드가 채워 줍니다). 화면에 보여 주고, 열어 둔 화면이 옛 버전인지 알아보는 데 씁니다.
-var HR_BUILD_ID = 've793725';
+var HR_BUILD_ID = 'v2921aa9';
 
 function HR_getBuildId() {
   return HR_BUILD_ID;
@@ -12911,7 +12911,7 @@ function unifiedDashboardStats_(ss, onlyPurchase) {
   if (!onlyPurchase) {
     var requestSource = ss.getSheetByName(UNIFIED_REQUEST_SHEET);
     stats.request = requestSource ? unifiedReadRequestItems_(requestSource).length : 0;
-    stats.series = unifiedCountData_(ss.getSheetByName(SERIES_FINDER_SHEET), 6);
+    stats.series = unifiedCountSeriesCandidates_(ss.getSheetByName(SERIES_FINDER_SHEET));
     stats.upload = unifiedCountData_(ss.getSheetByName(UNIFIED_UPLOAD_SHEET), 6);
     stats.review = unifiedCountData_(ss.getSheetByName(UNIFIED_REVIEW_SHEET), 6);
     stats.audience = unifiedAudienceCounts_(ss);
@@ -13260,6 +13260,15 @@ function unifiedAudienceCounts_(ss) {
   } catch (error) {
     return null;
   }
+}
+
+// 시리즈 점검 결과의 후보 권수. ISBN13 칸(11번째)에 값이 있는 줄만 책으로 셉니다.
+// (결과가 없을 때 표 자리에 적어 두는 안내 문구 한 줄이 후보 1권으로 세지지 않게)
+function unifiedCountSeriesCandidates_(sheet) {
+  if (!sheet || sheet.getLastRow() < 6) return 0;
+  return sheet.getRange(6, 11, sheet.getLastRow() - 5, 1).getDisplayValues().filter(function(row) {
+    return String(row[0] || '').trim() !== '';
+  }).length;
 }
 
 function unifiedCountData_(sheet, startRow) {
@@ -14530,6 +14539,7 @@ var HR_UPDATE_LOG_SHEET = '업데이트 내용';
 
 // [날짜, 분류, 제목, 내용]  — 최신 것이 위
 var HR_UPDATE_LOG = [
+  ['2026-11-30', '대시보드', '점검 결과가 없는데 「시리즈 후보 1권」으로 나오던 것 고침', '시리즈 점검 시트가 비어 있을 때 표 자리의 안내 문구 한 줄이 후보 1권으로 세어지던 것을 고쳤습니다. 이제 ISBN 이 있는 줄만 후보로 셉니다.'],
   ['2026-11-30', '구입 검토', '「구입 검토함으로 보내기」가 더 빨라졌어요', '책 권수가 많을 때 오래 걸리던 원인을 고쳤습니다. 책마다 줄 높이를 따로 바꾸던 것을 한 번에 바꾸고, 대시보드를 통째로 다시 그리지 않고 숫자만 고칩니다. 시리즈·희망도서·업로드 목록을 구입 검토함으로 보낼 때 모두 해당됩니다.'],
   ['2026-11-29', '시트 구성', '국립중앙도서관 API 키 입력칸(선택)', '「⚙️ 사본 설정 → 🔑 API 키 설정」에 「국립중앙도서관 API Key (선택)」 칸을 다시 넣었습니다. 비워 두면 지금처럼 청구기호 칸은 「-」로 남고, 키를 입력한 학교만 신청받을 때 청구기호(분류번호)를 자동으로 가져옵니다.'],
   ['2026-11-29', '웹 신청', '웹 신청 화면 맨 아래에 제작자 표기', '신청 웹 화면 맨 아래 「학교도서관 도서구입 지원 도구」 밑에 「ⓒ 만든 사람 · 경남 사서교사 김문환」을 작게 넣었습니다.'],
@@ -15706,6 +15716,7 @@ function verifyYes24Connection() {
     "unifiedUpdateDashboardNumbers_": unifiedUpdateDashboardNumbers_,
     "unifiedRefreshDashboard_": unifiedRefreshDashboard_,
     "unifiedAudienceCounts_": unifiedAudienceCounts_,
+    "unifiedCountSeriesCandidates_": unifiedCountSeriesCandidates_,
     "unifiedCountData_": unifiedCountData_,
     "unifiedAuditDataSources": unifiedAuditDataSources,
     "importLegacySeriesSheetsOnce": importLegacySeriesSheetsOnce,
