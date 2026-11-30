@@ -2707,6 +2707,13 @@ function unifiedBookKey_(isbn, title) {
   return titleKey ? 't:' + titleKey : '';
 }
 
+// 칸에 「15,000원」처럼 글자가 섞여 있어도 숫자로 읽습니다. 읽을 수 없으면 0 (대시보드 계산이 NaN으로 깨지지 않게)
+function unifiedNum_(value) {
+  if (typeof value === 'number') return isFinite(value) ? value : 0;
+  var n = Number(String(value == null ? '' : value).replace(/[^0-9.\-]/g, ''));
+  return isFinite(n) ? n : 0;
+}
+
 function unifiedMoney_(amount) {
   return String(Math.round(Number(amount) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '원';
 }
@@ -2741,9 +2748,9 @@ function unifiedDashboardStats_(ss, onlyPurchase) {
       var decidedNoted = unifiedFlagsFromNote_(row[11]);
       if (decidedFlags.workbook || decidedNoted.workbook) workbookDecided++;
       if (decidedFlags.comic || decidedNoted.comic) comicDecided++;
-      var price = Number(row[8] || 0);
-      var quantity = Math.max(1, Number(row[9] || 1));
-      decidedAmount += Number(row[10] || 0) || price * quantity;
+      var price = unifiedNum_(row[8]);
+      var quantity = Math.max(1, unifiedNum_(row[9]) || 1);
+      decidedAmount += unifiedNum_(row[10]) || price * quantity;
       var key = unifiedBookKey_(row[7], row[3]);
       if (key) decidedKeys[key] = true;
     });
@@ -2767,9 +2774,9 @@ function unifiedDashboardStats_(ss, onlyPurchase) {
     exportSheet.getRange(6, 1, exportSheet.getLastRow() - 5, 10).getValues().forEach(function(row) {
       if (!String(row[1] || '').trim()) return;
       exportCount++;
-      var price = Number(row[6] || 0);
-      var quantity = Math.max(1, Number(row[7] || 1));
-      exportAmount += Number(row[8] || 0) || price * quantity;
+      var price = unifiedNum_(row[6]);
+      var quantity = Math.max(1, unifiedNum_(row[7]) || 1);
+      exportAmount += unifiedNum_(row[8]) || price * quantity;
       var key = unifiedBookKey_(row[5], row[1]);
       if (key) exportKeys[key] = true;
     });
@@ -2839,9 +2846,9 @@ function unifiedFillDashboardNumbers_(sheet, stats, onlyPurchase) {
   sheet.getRange('E13').setValue(note).setFontColor(noteColor).setFontWeight(noteWeight);
 
   // 예산 현황: 총 예산 − (지금까지 확정한 회차 금액 + 이번 회차 예정 금액)
-  var budget = Number(stats.budget || 0);
-  var confirmed = Number(stats.confirmedAmount || 0);
-  var planned = Number(stats.decidedAmount || 0);
+  var budget = unifiedNum_(stats.budget);
+  var confirmed = unifiedNum_(stats.confirmedAmount);
+  var planned = unifiedNum_(stats.decidedAmount);
   var used = confirmed + planned;
   var remain = budget - used;
   sheet.getRange('A17').setValue(budget ? unifiedMoney_(budget) : '✏️  여기에 입력');

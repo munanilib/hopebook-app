@@ -51,11 +51,11 @@ function unifiedPurchaseLogStats_(ss) {
   var sheet = ss.getSheetByName(UNIFIED_PURCHASE_LOG_SHEET);
   if (!sheet || sheet.getLastRow() < PURCHASE_LOG_FIRST_ROW) return result;
   sheet.getRange(PURCHASE_LOG_FIRST_ROW, 1, sheet.getLastRow() - PURCHASE_LOG_FIRST_ROW + 1, 4).getValues().forEach(function(row) {
-    var amount = Number(row[3] || 0);
-    if (!amount && !Number(row[2] || 0)) return;   // 빈 줄
+    var amount = unifiedNum_(row[3]);
+    if (!amount && !unifiedNum_(row[2])) return;   // 빈 줄
     result.rounds++;
     result.amount += amount;
-    result.quantity += Number(row[2] || 0);
+    result.quantity += unifiedNum_(row[2]);
   });
   return result;
 }
@@ -82,7 +82,7 @@ function unifiedConfirmPurchaseRound_() {
     var count = Math.max(1, Number(row[7] || 1));
     books.push(row);
     quantity += count;
-    amount += Number(row[8] || 0) || Number(row[6] || 0) * count;
+    amount += unifiedNum_(row[8]) || unifiedNum_(row[6]) * count;
     var key = unifiedBookKey_(row[5], row[1]);
     if (key) keys[key] = true;
   });
