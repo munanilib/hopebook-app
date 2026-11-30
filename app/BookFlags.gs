@@ -102,3 +102,66 @@ function unifiedConfirmWorkbooks_(books) {
   );
   return answer === ui.Button.YES;
 }
+
+/**
+ * 시리즈 중간 권 빠짐 경고
+ *
+ * 서점 전달용을 만들 때, 체크한 책이 시리즈의 3권인데 1·2권이 학교에도 없고 함께 체크되지도 않았다면
+ * 비고에 「⚠ 시리즈 1~2권 없음」을 붙이고 알려 줍니다. 막지는 않습니다. (제목의 권 번호로 판단하는 추정입니다.)
+ */
+var SERIES_GAP_MARK_PATTERN = /⚠ 시리즈 [^·]*? 없음(?: · )?/g;
+var SERIES_GAP_MAX_LIST = 20;
+
+function unifiedStripSeriesGap_(note) {
+  return String(note || '').replace(SERIES_GAP_MARK_PATTERN, '').replace(/\s*·\s*$/, '').trim();
+}
+
+// selected: [{title}] 체크한 책, holdings: seriesReadHoldings_() 결과. 돌려주는 값: {제목: '1~2권'} (빠진 권이 있는 책만)
+function unifiedSeriesGaps_(selected, holdings) {
+  var groups = [];   // {key, owned:{}, picked:{}, titles:[], anyExplicit}
+  function groupFor(key) {
+    for (var i = 0; i < groups.length; i++) {
+      if (seriesKeysCompatible_(groups[i].key, key, false)) return groups[i];
+    }
+    var made = {key: key, owned: {}, picked: {}, titles: [], anyExplicit: false};
+    groups.push(made);
+    return made;
+  }
+  (selected || []).forEach(function(book) {
+    var parsed = seriesParseTitle_(book.title);
+    if (!parsed) return;
+    var group = groupFor(parsed.key);
+    group.picked[parsed.volume] = true;
+    group.titles.push(String(book.title));
+    if (parsed.explicit) group.anyExplicit = true;
+  });
+  ((holdings && holdings.parsedRows) || []).forEach(function(row) {
+    for (var i = 0; i < groups.length; i++) {
+      if (seriesKeysCompatible_(groups[i].key, row.key, false)) groups[i].owned[row.volume] = true;
+    }
+  });
+
+  var result = {};
+  groups.forEach(function(group) {
+    var maxPicked = 0;
+    Object.keys(group.picked).forEach(function(v) { maxPicked = Math.max(maxPicked, Number(v)); });
+    var known = Object.keys(group.owned).length + Object.keys(group.picked).length;
+    // 「3」처럼 권 표시가 없는 제목은 같은 시리즈의 다른 권이 있을 때만 믿습니다.
+    if (!group.anyExplicit && known < 2) return;
+    var missing = [];
+    for (var v = 1; v < maxPicked && missing.length < SERIES_GAP_MAX_LIST; v++) {
+      if (!group.owned[v] && !group.picked[v]) missing.push(v);
+    }
+    if (!missing.length) return;
+    var text = seriesCompressNumbers_(missing);
+    group.titles.forEach(function(title) { result[title] = text; });
+  });
+  return result;
+}
+
+function unifiedComposeSeriesGapNote_(note, gapText) {
+  var base = unifiedStripSeriesGap_(note);
+  if (!gapText) return base;
+  var mark = '⚠ 시리즈 ' + gapText + ' 없음';
+  return base ? mark + ' · ' + base : mark;
+}

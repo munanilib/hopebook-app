@@ -2403,6 +2403,44 @@ function unifiedStyleReviewSheet_(sheet) {
   unifiedDrawActionBars_(sheet);   // 체크박스 대신 클릭 막대
 }
 
+// 서점 전달용에 담을 책 중 제목만으로는 만화인지 알 수 없는 책을 YES24 분야(예: 만화/학습만화)로 확인해 비고에 표시합니다.
+// 조회 한도를 쓰므로 한 번에 최대 UNIFIED_COMIC_LOOKUP_MAX권까지, 시간·남은 한도를 넘지 않는 만큼만 합니다. (실패해도 만들기는 계속)
+var UNIFIED_COMIC_LOOKUP_MAX = 60;
+function unifiedFillComicFromYes24_(books) {
+  var key = seriesGetYes24Key_();
+  if (!key) return 0;
+  var jobs = [];
+  books.forEach(function(row) {
+    if (jobs.length >= UNIFIED_COMIC_LOOKUP_MAX) return;
+    var isbn = seriesCleanIsbn_(row[7]);
+    if (!isbn) return;
+    if (unifiedBookFlags_(row[3], '').comic || unifiedFlagsFromNote_(row[11]).comic) return;
+    jobs.push({row: row, isbn: isbn});
+  });
+  if (!jobs.length || seriesApiRemaining_() < jobs.length) return 0;
+  var found = 0, startTime = Date.now();
+  for (var start = 0; start < jobs.length; start += SERIES_SEARCH_CHUNK) {
+    if (Date.now() - startTime >= 60000) break;
+    var chunk = jobs.slice(start, start + SERIES_SEARCH_CHUNK);
+    var responses = yes24FetchAll_(chunk.map(function(job) {
+      return {url: yes24Url_('/goods/itemDetail', {searchType: 'ISBN13', query: job.isbn, detail: 'Y'}),
+        method: 'get', headers: {'X-Api-Key': key}, muteHttpExceptions: true, followRedirects: true};
+    }));
+    seriesRecordApiUsage_(responses.length);
+    responses.forEach(function(response, i) {
+      var data;
+      try { data = JSON.parse(response.getContentText('UTF-8')); } catch (ignore) { return; }
+      var items = data && data.data && data.data.items;
+      if (!Array.isArray(items)) return;
+      var book = items.filter(function(item) { return seriesCleanIsbn_(item.isbn13 || item.isbn10) === chunk[i].isbn; })[0];
+      if (!book) return;
+      var flags = unifiedBookFlags_(chunk[i].row[3], seriesCleanText_(book.goodsSortNm || ''));
+      if (flags.comic) { chunk[i].row[11] = unifiedComposeNote_(chunk[i].row[11], {comic: true, workbook: false}); found++; }
+    });
+  }
+  return found;
+}
+
 function buildUnifiedBookstoreExportSheet() {
   var ss = seriesSpreadsheet_();
   var source = ss.getSheetByName(UNIFIED_REVIEW_SHEET);
@@ -2444,6 +2482,33 @@ function buildUnifiedBookstoreExportSheet() {
         ? '선택한 도서는 모두 우리학교 소장도서입니다. 검토함의 상태를 확인해 주세요.'
         : '구입할 책의 선택 칸을 체크하거나 처리상태를 「구입결정」으로 바꿔 주세요.'
     );
+  }
+
+  // 시리즈 중간 권이 빠진 책에는 비고에 경고를 붙입니다. (실패해도 만들기는 계속합니다)
+  try {
+    var originalNotes = rows.map(function(row) { return String(row[11] || ''); });
+    unifiedFillComicFromYes24_(books);   // 제목으로 못 알아본 만화를 YES24 분야로 확인 (조회 한도 사용)
+    var gaps = unifiedSeriesGaps_(books.map(function(row) { return {title: row[3]}; }), holdings);
+    var gapTitles = [];
+    var noteValues = [];
+    var noteChanged = false;
+    rows.forEach(function(row, index) {
+      var next = unifiedComposeSeriesGapNote_(row[11], gaps[String(row[3])]);
+      if (next !== originalNotes[index]) noteChanged = true;
+      if (gaps[String(row[3])] && books.indexOf(row) >= 0) gapTitles.push(String(row[3]) + ' (' + gaps[String(row[3])] + ' 없음)');
+      row[11] = next;
+      noteValues.push([next]);
+    });
+    if (noteChanged) source.getRange(6, 12, rowCount, 1).setValues(noteValues);
+    if (gapTitles.length) {
+      ss.toast(
+        '⚠ 시리즈 중간 권이 빠진 책 ' + gapTitles.length + '권: ' + gapTitles.slice(0, 3).join(', ') + (gapTitles.length > 3 ? ' 외' : '') +
+        '\n학교에도 없고 이번에도 체크하지 않은 권입니다. 구입 검토함 비고를 확인하세요. (그대로 만들었습니다)',
+        '시리즈 빠진 권 확인', 12
+      );
+    }
+  } catch (gapError) {
+    console.warn('시리즈 빠진 권 확인 실패: ' + gapError);
   }
 
   // 문제집·학습지로 보이는 책이 있으면 한 번 더 확인합니다.

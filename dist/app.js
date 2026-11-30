@@ -911,6 +911,69 @@ function unifiedConfirmWorkbooks_(books) {
   return answer === ui.Button.YES;
 }
 
+/**
+ * 시리즈 중간 권 빠짐 경고
+ *
+ * 서점 전달용을 만들 때, 체크한 책이 시리즈의 3권인데 1·2권이 학교에도 없고 함께 체크되지도 않았다면
+ * 비고에 「⚠ 시리즈 1~2권 없음」을 붙이고 알려 줍니다. 막지는 않습니다. (제목의 권 번호로 판단하는 추정입니다.)
+ */
+var SERIES_GAP_MARK_PATTERN = /⚠ 시리즈 [^·]*? 없음(?: · )?/g;
+var SERIES_GAP_MAX_LIST = 20;
+
+function unifiedStripSeriesGap_(note) {
+  return String(note || '').replace(SERIES_GAP_MARK_PATTERN, '').replace(/\s*·\s*$/, '').trim();
+}
+
+// selected: [{title}] 체크한 책, holdings: seriesReadHoldings_() 결과. 돌려주는 값: {제목: '1~2권'} (빠진 권이 있는 책만)
+function unifiedSeriesGaps_(selected, holdings) {
+  var groups = [];   // {key, owned:{}, picked:{}, titles:[], anyExplicit}
+  function groupFor(key) {
+    for (var i = 0; i < groups.length; i++) {
+      if (seriesKeysCompatible_(groups[i].key, key, false)) return groups[i];
+    }
+    var made = {key: key, owned: {}, picked: {}, titles: [], anyExplicit: false};
+    groups.push(made);
+    return made;
+  }
+  (selected || []).forEach(function(book) {
+    var parsed = seriesParseTitle_(book.title);
+    if (!parsed) return;
+    var group = groupFor(parsed.key);
+    group.picked[parsed.volume] = true;
+    group.titles.push(String(book.title));
+    if (parsed.explicit) group.anyExplicit = true;
+  });
+  ((holdings && holdings.parsedRows) || []).forEach(function(row) {
+    for (var i = 0; i < groups.length; i++) {
+      if (seriesKeysCompatible_(groups[i].key, row.key, false)) groups[i].owned[row.volume] = true;
+    }
+  });
+
+  var result = {};
+  groups.forEach(function(group) {
+    var maxPicked = 0;
+    Object.keys(group.picked).forEach(function(v) { maxPicked = Math.max(maxPicked, Number(v)); });
+    var known = Object.keys(group.owned).length + Object.keys(group.picked).length;
+    // 「3」처럼 권 표시가 없는 제목은 같은 시리즈의 다른 권이 있을 때만 믿습니다.
+    if (!group.anyExplicit && known < 2) return;
+    var missing = [];
+    for (var v = 1; v < maxPicked && missing.length < SERIES_GAP_MAX_LIST; v++) {
+      if (!group.owned[v] && !group.picked[v]) missing.push(v);
+    }
+    if (!missing.length) return;
+    var text = seriesCompressNumbers_(missing);
+    group.titles.forEach(function(title) { result[title] = text; });
+  });
+  return result;
+}
+
+function unifiedComposeSeriesGapNote_(note, gapText) {
+  var base = unifiedStripSeriesGap_(note);
+  if (!gapText) return base;
+  var mark = '⚠ 시리즈 ' + gapText + ' 없음';
+  return base ? mark + ' · ' + base : mark;
+}
+
 
 /* ===== Code.js ===== */
 /**
@@ -3683,7 +3746,7 @@ function HR_notifyInquiryAnswersOnOpen_() {
  * 업데이트 소식, 데이터 가져오기)까지 한 장에 정리합니다.
  * 안내 시트는 원래 교체해도 되는 시트라서, 새 버전이 나오면 처음 열 때 한 번 자동으로 새 내용으로 바꿉니다.
  */
-var HR_GUIDE_VERSION = '2026-11-30-2';
+var HR_GUIDE_VERSION = '2026-11-30-3';
 var HR_GUIDE_VERSION_PROPERTY = 'HR_GUIDE_VERSION';
 
 var HR_MANUAL_TITLE = '📘 학교도서관 희망도서·구입 업무 전체 사용방법';
@@ -4203,7 +4266,7 @@ function doGet(e) {
 }
 
 // 이 코드가 만들어진 때(빌드가 채워 줍니다). 화면에 보여 주고, 열어 둔 화면이 옛 버전인지 알아보는 데 씁니다.
-var HR_BUILD_ID = 'v1e7fb6f';
+var HR_BUILD_ID = 'v79e4eb6';
 
 function HR_getBuildId() {
   return HR_BUILD_ID;
@@ -12662,6 +12725,44 @@ function unifiedStyleReviewSheet_(sheet) {
   unifiedDrawActionBars_(sheet);   // 체크박스 대신 클릭 막대
 }
 
+// 서점 전달용에 담을 책 중 제목만으로는 만화인지 알 수 없는 책을 YES24 분야(예: 만화/학습만화)로 확인해 비고에 표시합니다.
+// 조회 한도를 쓰므로 한 번에 최대 UNIFIED_COMIC_LOOKUP_MAX권까지, 시간·남은 한도를 넘지 않는 만큼만 합니다. (실패해도 만들기는 계속)
+var UNIFIED_COMIC_LOOKUP_MAX = 60;
+function unifiedFillComicFromYes24_(books) {
+  var key = seriesGetYes24Key_();
+  if (!key) return 0;
+  var jobs = [];
+  books.forEach(function(row) {
+    if (jobs.length >= UNIFIED_COMIC_LOOKUP_MAX) return;
+    var isbn = seriesCleanIsbn_(row[7]);
+    if (!isbn) return;
+    if (unifiedBookFlags_(row[3], '').comic || unifiedFlagsFromNote_(row[11]).comic) return;
+    jobs.push({row: row, isbn: isbn});
+  });
+  if (!jobs.length || seriesApiRemaining_() < jobs.length) return 0;
+  var found = 0, startTime = Date.now();
+  for (var start = 0; start < jobs.length; start += SERIES_SEARCH_CHUNK) {
+    if (Date.now() - startTime >= 60000) break;
+    var chunk = jobs.slice(start, start + SERIES_SEARCH_CHUNK);
+    var responses = yes24FetchAll_(chunk.map(function(job) {
+      return {url: yes24Url_('/goods/itemDetail', {searchType: 'ISBN13', query: job.isbn, detail: 'Y'}),
+        method: 'get', headers: {'X-Api-Key': key}, muteHttpExceptions: true, followRedirects: true};
+    }));
+    seriesRecordApiUsage_(responses.length);
+    responses.forEach(function(response, i) {
+      var data;
+      try { data = JSON.parse(response.getContentText('UTF-8')); } catch (ignore) { return; }
+      var items = data && data.data && data.data.items;
+      if (!Array.isArray(items)) return;
+      var book = items.filter(function(item) { return seriesCleanIsbn_(item.isbn13 || item.isbn10) === chunk[i].isbn; })[0];
+      if (!book) return;
+      var flags = unifiedBookFlags_(chunk[i].row[3], seriesCleanText_(book.goodsSortNm || ''));
+      if (flags.comic) { chunk[i].row[11] = unifiedComposeNote_(chunk[i].row[11], {comic: true, workbook: false}); found++; }
+    });
+  }
+  return found;
+}
+
 function buildUnifiedBookstoreExportSheet() {
   var ss = seriesSpreadsheet_();
   var source = ss.getSheetByName(UNIFIED_REVIEW_SHEET);
@@ -12703,6 +12804,33 @@ function buildUnifiedBookstoreExportSheet() {
         ? '선택한 도서는 모두 우리학교 소장도서입니다. 검토함의 상태를 확인해 주세요.'
         : '구입할 책의 선택 칸을 체크하거나 처리상태를 「구입결정」으로 바꿔 주세요.'
     );
+  }
+
+  // 시리즈 중간 권이 빠진 책에는 비고에 경고를 붙입니다. (실패해도 만들기는 계속합니다)
+  try {
+    var originalNotes = rows.map(function(row) { return String(row[11] || ''); });
+    unifiedFillComicFromYes24_(books);   // 제목으로 못 알아본 만화를 YES24 분야로 확인 (조회 한도 사용)
+    var gaps = unifiedSeriesGaps_(books.map(function(row) { return {title: row[3]}; }), holdings);
+    var gapTitles = [];
+    var noteValues = [];
+    var noteChanged = false;
+    rows.forEach(function(row, index) {
+      var next = unifiedComposeSeriesGapNote_(row[11], gaps[String(row[3])]);
+      if (next !== originalNotes[index]) noteChanged = true;
+      if (gaps[String(row[3])] && books.indexOf(row) >= 0) gapTitles.push(String(row[3]) + ' (' + gaps[String(row[3])] + ' 없음)');
+      row[11] = next;
+      noteValues.push([next]);
+    });
+    if (noteChanged) source.getRange(6, 12, rowCount, 1).setValues(noteValues);
+    if (gapTitles.length) {
+      ss.toast(
+        '⚠ 시리즈 중간 권이 빠진 책 ' + gapTitles.length + '권: ' + gapTitles.slice(0, 3).join(', ') + (gapTitles.length > 3 ? ' 외' : '') +
+        '\n학교에도 없고 이번에도 체크하지 않은 권입니다. 구입 검토함 비고를 확인하세요. (그대로 만들었습니다)',
+        '시리즈 빠진 권 확인', 12
+      );
+    }
+  } catch (gapError) {
+    console.warn('시리즈 빠진 권 확인 실패: ' + gapError);
   }
 
   // 문제집·학습지로 보이는 책이 있으면 한 번 더 확인합니다.
@@ -14541,6 +14669,7 @@ var HR_UPDATE_LOG_SHEET = '업데이트 내용';
 
 // [날짜, 분류, 제목, 내용]  — 최신 것이 위
 var HR_UPDATE_LOG = [
+  ['2026-11-30', '구입 검토', '시리즈 중간 권이 빠졌으면 경고 · 제목에 없는 만화도 YES24 분야로 확인', '서점 전달용을 만들 때, 체크한 책이 시리즈의 3권인데 1·2권이 학교에도 없고 함께 체크되지도 않았다면 구입 검토함 비고에 「⚠ 시리즈 1~2권 없음」을 붙이고 알려 줍니다. (막지는 않습니다.) 또 제목에 만화라는 말이 없는 만화도 YES24 분야를 조회해 「📙 만화」로 표시합니다. 조회는 한 번에 최대 60권까지이고 하루 조회 한도를 씁니다.'],
   ['2026-11-30', '시트 구성', '도서 목록 파일의 ISBN이 줄어 있으면 업로드 때 바로 알려 줌', '엑셀 파일의 ISBN이 9.79E+12처럼 줄어 저장돼 있으면, 틀린 번호로 가져오지 않고 몇 행이 그런지 알려 준 뒤 엑셀에서 고치는 방법을 안내합니다.'],
   ['2026-11-30', '시트 구성', '자주 묻는 질문에 「도서 목록 파일 오류(ISBN 9.79E+12)」 해결법 추가', '엑셀 목록의 ISBN이 9.79E+12처럼 줄어 있으면 업로드 때 오류가 납니다. 「📘 전체 사용방법」의 자주 묻는 질문에 엑셀에서 ISBN 열을 숫자(소수 0)로 바꾸는 방법을 적었습니다.'],
   ['2026-11-30', '대시보드', '점검 결과가 없는데 「시리즈 후보 1권」으로 나오던 것 고침', '시리즈 점검 시트가 비어 있을 때 표 자리의 안내 문구 한 줄이 후보 1권으로 세어지던 것을 고쳤습니다. 이제 ISBN 이 있는 줄만 후보로 셉니다.'],
@@ -15436,6 +15565,9 @@ function verifyYes24Connection() {
     "unifiedComposeNote_": unifiedComposeNote_,
     "unifiedApplyBookFlagsToReview_": unifiedApplyBookFlagsToReview_,
     "unifiedConfirmWorkbooks_": unifiedConfirmWorkbooks_,
+    "unifiedStripSeriesGap_": unifiedStripSeriesGap_,
+    "unifiedSeriesGaps_": unifiedSeriesGaps_,
+    "unifiedComposeSeriesGapNote_": unifiedComposeSeriesGapNote_,
     "getConfiguredYes24Key_": getConfiguredYes24Key_,
     "getConfiguredNlkKey": getConfiguredNlkKey,
     "onOpen": onOpen,
@@ -15705,6 +15837,7 @@ function verifyYes24Connection() {
     "unifiedFixReviewNotice_": unifiedFixReviewNotice_,
     "unifiedEnsureReviewSheet_": unifiedEnsureReviewSheet_,
     "unifiedStyleReviewSheet_": unifiedStyleReviewSheet_,
+    "unifiedFillComicFromYes24_": unifiedFillComicFromYes24_,
     "buildUnifiedBookstoreExportSheet": buildUnifiedBookstoreExportSheet,
     "unifiedStyleExportSheet_": unifiedStyleExportSheet_,
     "unifiedEnsureSettingsSheet_": unifiedEnsureSettingsSheet_,
