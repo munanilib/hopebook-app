@@ -279,6 +279,22 @@
       저장할 때 실제 도서 검색을 한 번 실행해 키가 정상인지 확인합니다.
     </p>
 
+    <div class="api-divider"></div>
+
+    <label for="nlkKey">
+      국립중앙도서관 API Key
+      <span class="optional">선택</span>
+    </label>
+    <input
+      id="nlkKey"
+      type="text"
+      autocomplete="off"
+      placeholder="없으면 비워 두세요"
+    >
+    <p class="help">
+      키를 입력한 학교만 책을 신청받을 때 청구기호(분류번호)를 자동으로 가져옵니다.
+      입력하지 않아도 도서 검색과 신청은 정상 작동하고, 청구기호 칸은 「-」로 남습니다.
+    </p>
   </section>
 
   <section id="schoolPanel" class="hidden">
@@ -391,6 +407,8 @@
       document.getElementById('schoolPanel');
     const yes24Key =
       document.getElementById('yes24Key');
+    const nlkKey =
+      document.getElementById('nlkKey');
     const schoolName =
       document.getElementById('schoolName');
     const managerName =
@@ -435,6 +453,7 @@
         .withSuccessHandler(function(state) {
           setBusy(false);
           yes24Key.value = state.yes24Key || '';
+          nlkKey.placeholder = state.nlkReady ? '저장되어 있습니다 (바꾸려면 새 키 입력)' : '없으면 비워 두세요';
           schoolName.value = state.schoolName || '';
           managerName.value = state.managerName || '';
           managerExtension.value = state.managerExtension || '';
@@ -455,6 +474,11 @@
         {
           ok: state.yes24Ready,
           text: 'YES24 API 키 (필수)'
+        },
+        {
+          ok: state.nlkReady,
+          optional: true,
+          text: '국립중앙도서관 API 키 (청구기호용·선택)'
         },
         {
           ok: state.targetSheetReady,
@@ -539,7 +563,8 @@
           showMessage(getErrorMessage(error), 'error');
         })
         .HR_saveYes24ApiKey({
-          yes24Key: key
+          yes24Key: key,
+          nlkKey: nlkKey.value.trim()
         });
     }
 

@@ -1929,9 +1929,7 @@ function exportSelectedSeriesBooks() {
     target.getRange(startRow, 1, output.length, 15)
       .setVerticalAlignment('middle')
       .setWrap(true);
-    for (var rowNumber = startRow; rowNumber < startRow + output.length; rowNumber++) {
-      target.setRowHeight(rowNumber, 112);
-    }
+    target.setRowHeights(startRow, output.length, 112);
     seriesStyleWorkSheet_(target);
   }
 
@@ -2047,7 +2045,7 @@ function seriesStyleWorkSheet_(sheet) {
     sheet.getRange(6, 7, rowCount, 1).setFontWeight('bold');
     sheet.getRange(6, 12, rowCount, 1).setNumberFormat('#,##0"원"');
     sheet.getRange(6, 14, rowCount, 1).setNumberFormat('yyyy. m. d. HH:mm');
-    for (var row = 6; row <= lastRow; row++) sheet.setRowHeight(row, 112);
+    if (lastRow >= 6) sheet.setRowHeights(6, lastRow - 5, 112);
   }
 
   if (sheet.getFilter()) sheet.getFilter().remove();
@@ -2508,7 +2506,7 @@ function buildUnifiedBookstoreExportSheet() {
 
   ss.setActiveSheet(target);
   PropertiesService.getDocumentProperties().setProperty(UNIFIED_EXPORT_BUILT_AT_PROPERTY, String(Date.now()));   // 만든 시각 (대시보드에 표시)
-  unifiedRefreshDashboard_();
+  unifiedUpdateDashboardNumbers_();   // 통째로 다시 그리지 않고 숫자만 고칩니다.
   ss.toast(
     '서점 전달용 ' + output.length + '권을 만들었습니다.' +
     (ownedCount ? ' 소장도서 ' + ownedCount + '권은 제외했습니다.' : ''),
@@ -3230,13 +3228,11 @@ function unifiedRefreshPurchaseReview_(newSeriesItems) {
     review.getRange(6, 10, output.length, 1).setNumberFormat('0');
     review.getRange(6, 11, output.length, 1).setNumberFormat('#,##0"원"');
     review.getRange(5, 1, output.length + 1, 12).createFilter();
-    for (var rowNumber = 6; rowNumber < 6 + output.length; rowNumber++) {
-      review.setRowHeight(rowNumber, 62);
-    }
+    review.setRowHeights(6, output.length, 62);   // 책마다 따로 바꾸면 권수만큼 시간이 걸립니다. 한 번에 바꿉니다.
   }
 
   unifiedStyleReviewSheet_(review);
-  unifiedRefreshDashboard_();
+  unifiedUpdateDashboardNumbers_();   // 대시보드를 통째로 다시 그리지 않고 숫자만 고칩니다. (모양이 옛것이면 알아서 다시 그립니다)
 
   return {
     count: output.length,

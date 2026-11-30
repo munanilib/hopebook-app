@@ -2398,6 +2398,7 @@ function HR_getCopySetupState() {
     maxClasses: String(properties.getProperty(HR_MAX_CLASSES_PROPERTY) || '').trim(),
     yes24Key: '',
     yes24Ready: Boolean(yes24Key),
+    nlkReady: Boolean(HR_getNlkKey_()),
     targetSheetReady: Boolean(
       spreadsheet.getSheetByName(HR_TARGET_SHEET_NAME)
     ),
@@ -2431,9 +2432,13 @@ function HR_saveYes24ApiKey(formData) {
 
   properties.setProperty(HR_YES24_KEY_PROPERTY, key);
 
+  // 국립중앙도서관 키는 선택입니다. 비워 두면 기존 값을 그대로 둡니다. (키를 입력한 학교만 청구기호를 자동으로 가져옵니다)
+  var nlkKey = String(formData && formData.nlkKey || '').trim();
+  if (nlkKey) properties.setProperty(HR_NLK_KEY_PROPERTY, nlkKey);
+
   return {
     success: true,
-    message: 'YES24 연결을 확인했습니다.'
+    message: 'YES24 연결을 확인했습니다.' + (nlkKey ? ' 국립중앙도서관 키도 저장했습니다.' : '')
   };
 }
 
