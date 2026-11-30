@@ -3746,7 +3746,7 @@ function HR_notifyInquiryAnswersOnOpen_() {
  * 업데이트 소식, 데이터 가져오기)까지 한 장에 정리합니다.
  * 안내 시트는 원래 교체해도 되는 시트라서, 새 버전이 나오면 처음 열 때 한 번 자동으로 새 내용으로 바꿉니다.
  */
-var HR_GUIDE_VERSION = '2026-11-30-3';
+var HR_GUIDE_VERSION = '2026-11-30-4';
 var HR_GUIDE_VERSION_PROPERTY = 'HR_GUIDE_VERSION';
 
 var HR_MANUAL_TITLE = '📘 학교도서관 희망도서·구입 업무 전체 사용방법';
@@ -4266,7 +4266,7 @@ function doGet(e) {
 }
 
 // 이 코드가 만들어진 때(빌드가 채워 줍니다). 화면에 보여 주고, 열어 둔 화면이 옛 버전인지 알아보는 데 씁니다.
-var HR_BUILD_ID = 'v56583ce';
+var HR_BUILD_ID = 'v9291101';
 
 function HR_getBuildId() {
   return HR_BUILD_ID;
@@ -13061,9 +13061,16 @@ function unifiedDashboardStats_(ss, onlyPurchase) {
   var decidedAmount = 0;
   var workbookDecided = 0;
   var comicDecided = 0;
+  var plannedCount = 0;
+  var plannedAmount = 0;
   if (review && review.getLastRow() >= 6) {
     review.getRange(6, 1, review.getLastRow() - 5, 12).getValues().forEach(function(row) {
       if (!String(row[3] || '').trim()) return;                       // 도서명이 없는 줄은 책이 아닙니다.
+      // 예산 「이번 회차 예정」: 체크 여부와 상관없이 검토함에 있는 책(이미 주문했거나 소장 중이거나 보류한 책 제외)
+      if (!/주문완료|소장중|보류/.test(String(row[2] || ''))) {
+        plannedCount++;
+        plannedAmount += unifiedNum_(row[10]) || unifiedNum_(row[8]) * Math.max(1, unifiedNum_(row[9]) || 1);
+      }
       if (!(row[0] === true || String(row[2]) === '구입결정')) return;
       decided++;
       var decidedFlags = unifiedBookFlags_(row[3], '');
@@ -13081,6 +13088,8 @@ function unifiedDashboardStats_(ss, onlyPurchase) {
   stats.workbookDecided = workbookDecided;
   stats.comicDecided = comicDecided;
   stats.decidedAmount = decidedAmount;
+  stats.plannedCount = plannedCount;
+  stats.plannedAmount = plannedAmount;
   stats.budget = unifiedGetBudget_();
   var purchaseLog = unifiedPurchaseLogStats_(ss);
   stats.confirmedAmount = purchaseLog.amount;
@@ -13170,14 +13179,14 @@ function unifiedFillDashboardNumbers_(sheet, stats, onlyPurchase) {
   // 예산 현황: 총 예산 − (지금까지 확정한 회차 금액 + 이번 회차 예정 금액)
   var budget = unifiedNum_(stats.budget);
   var confirmed = unifiedNum_(stats.confirmedAmount);
-  var planned = unifiedNum_(stats.decidedAmount);
+  var planned = unifiedNum_(stats.plannedAmount);
   var used = confirmed + planned;
   var remain = budget - used;
   sheet.getRange('A17').setValue(budget ? unifiedMoney_(budget) : '✏️  여기에 입력');
   sheet.getRange('D17').setValue(unifiedMoney_(confirmed));
   sheet.getRange('D18').setValue(stats.confirmedRounds ? stats.confirmedRounds + '회 확정 · ' + (stats.confirmedQuantity || 0) + '권' : '아직 확정한 회차가 없습니다');
   sheet.getRange('G17').setValue(unifiedMoney_(planned));
-  sheet.getRange('G18').setValue(stats.decided ? '검토함에서 체크한 ' + stats.decided + '권' : '체크한 책 없음');
+  sheet.getRange('G18').setValue(stats.plannedCount ? '구입 검토함의 ' + stats.plannedCount + '권 (체크 안 해도 포함)' : '구입 검토함이 비어 있습니다');
   sheet.getRange('J17').setValue(budget ? (remain < 0 ? '-' + unifiedMoney_(-remain) : unifiedMoney_(remain)) : '-')
     .setFontColor(budget && remain < 0 ? RED : '#1F5C4A');
   var bar = sheet.getRange('A19');
@@ -14676,6 +14685,7 @@ var HR_UPDATE_LOG_SHEET = '업데이트 내용';
 
 // [날짜, 분류, 제목, 내용]  — 최신 것이 위
 var HR_UPDATE_LOG = [
+  ['2026-11-30', '대시보드', '「이번 회차 예정」 예산은 체크하지 않아도 구입 검토함의 책을 모두 포함', '예전에는 「선택」을 체크한 책만 예산에 잡혔습니다. 이제 구입 검토함에 있는 책은 체크 여부와 상관없이 정가 × 수량이 예산 「이번 회차 예정」에 들어갑니다. (이미 주문완료·소장중·보류인 책은 제외) 금액·정가 칸에 글자가 섞여 있어도 계산이 깨지지 않습니다.'],
   ['2026-11-30', '구입 검토', '시리즈 중간 권이 빠졌으면 경고 · 제목에 없는 만화도 YES24 분야로 확인', '서점 전달용을 만들 때, 체크한 책이 시리즈의 3권인데 1·2권이 학교에도 없고 함께 체크되지도 않았다면 구입 검토함 비고에 「⚠ 시리즈 1~2권 없음」을 붙이고 알려 줍니다. (막지는 않습니다.) 또 제목에 만화라는 말이 없는 만화도 YES24 분야를 조회해 「📙 만화」로 표시합니다. 조회는 한 번에 최대 60권까지이고 하루 조회 한도를 씁니다.'],
   ['2026-11-30', '시트 구성', '도서 목록 파일의 ISBN이 줄어 있으면 업로드 때 바로 알려 줌', '엑셀 파일의 ISBN이 9.79E+12처럼 줄어 저장돼 있으면, 틀린 번호로 가져오지 않고 몇 행이 그런지 알려 준 뒤 엑셀에서 고치는 방법을 안내합니다.'],
   ['2026-11-30', '시트 구성', '자주 묻는 질문에 「도서 목록 파일 오류(ISBN 9.79E+12)」 해결법 추가', '엑셀 목록의 ISBN이 9.79E+12처럼 줄어 있으면 업로드 때 오류가 납니다. 「📘 전체 사용방법」의 자주 묻는 질문에 엑셀에서 ISBN 열을 숫자(소수 0)로 바꾸는 방법을 적었습니다.'],

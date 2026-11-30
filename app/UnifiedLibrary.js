@@ -2739,9 +2739,16 @@ function unifiedDashboardStats_(ss, onlyPurchase) {
   var decidedAmount = 0;
   var workbookDecided = 0;
   var comicDecided = 0;
+  var plannedCount = 0;
+  var plannedAmount = 0;
   if (review && review.getLastRow() >= 6) {
     review.getRange(6, 1, review.getLastRow() - 5, 12).getValues().forEach(function(row) {
       if (!String(row[3] || '').trim()) return;                       // 도서명이 없는 줄은 책이 아닙니다.
+      // 예산 「이번 회차 예정」: 체크 여부와 상관없이 검토함에 있는 책(이미 주문했거나 소장 중이거나 보류한 책 제외)
+      if (!/주문완료|소장중|보류/.test(String(row[2] || ''))) {
+        plannedCount++;
+        plannedAmount += unifiedNum_(row[10]) || unifiedNum_(row[8]) * Math.max(1, unifiedNum_(row[9]) || 1);
+      }
       if (!(row[0] === true || String(row[2]) === '구입결정')) return;
       decided++;
       var decidedFlags = unifiedBookFlags_(row[3], '');
@@ -2759,6 +2766,8 @@ function unifiedDashboardStats_(ss, onlyPurchase) {
   stats.workbookDecided = workbookDecided;
   stats.comicDecided = comicDecided;
   stats.decidedAmount = decidedAmount;
+  stats.plannedCount = plannedCount;
+  stats.plannedAmount = plannedAmount;
   stats.budget = unifiedGetBudget_();
   var purchaseLog = unifiedPurchaseLogStats_(ss);
   stats.confirmedAmount = purchaseLog.amount;
@@ -2848,14 +2857,14 @@ function unifiedFillDashboardNumbers_(sheet, stats, onlyPurchase) {
   // 예산 현황: 총 예산 − (지금까지 확정한 회차 금액 + 이번 회차 예정 금액)
   var budget = unifiedNum_(stats.budget);
   var confirmed = unifiedNum_(stats.confirmedAmount);
-  var planned = unifiedNum_(stats.decidedAmount);
+  var planned = unifiedNum_(stats.plannedAmount);
   var used = confirmed + planned;
   var remain = budget - used;
   sheet.getRange('A17').setValue(budget ? unifiedMoney_(budget) : '✏️  여기에 입력');
   sheet.getRange('D17').setValue(unifiedMoney_(confirmed));
   sheet.getRange('D18').setValue(stats.confirmedRounds ? stats.confirmedRounds + '회 확정 · ' + (stats.confirmedQuantity || 0) + '권' : '아직 확정한 회차가 없습니다');
   sheet.getRange('G17').setValue(unifiedMoney_(planned));
-  sheet.getRange('G18').setValue(stats.decided ? '검토함에서 체크한 ' + stats.decided + '권' : '체크한 책 없음');
+  sheet.getRange('G18').setValue(stats.plannedCount ? '구입 검토함의 ' + stats.plannedCount + '권 (체크 안 해도 포함)' : '구입 검토함이 비어 있습니다');
   sheet.getRange('J17').setValue(budget ? (remain < 0 ? '-' + unifiedMoney_(-remain) : unifiedMoney_(remain)) : '-')
     .setFontColor(budget && remain < 0 ? RED : '#1F5C4A');
   var bar = sheet.getRange('A19');
